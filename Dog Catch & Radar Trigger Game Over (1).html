@@ -1,0 +1,1846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Wobbly Santa Delivery</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #0a0f1d;
+            color: #f8fafc;
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .hud-pill {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+
+        .key-cap {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 5px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 800;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            color: #f8fafc;
+            transition: transform 0.08s ease, background-color 0.08s ease, color 0.08s ease;
+        }
+
+        .key-cap.active {
+            background: #f59e0b;
+            border-color: #fde68a;
+            color: #0f172a;
+            transform: scale(1.12);
+            box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
+        }
+
+        .overlay-fade {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px) scale(0.97); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Fullscreen 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Minimal Top HUD -->
+    <div class="fixed top-3 left-3 right-3 z-20 flex items-start justify-between pointer-events-none gap-2 flex-wrap">
+        <!-- Left Status Pills -->
+        <div class="flex items-center gap-2 pointer-events-auto flex-wrap">
+            <!-- Gift Status -->
+            <div id="hud-gift-pill" class="hud-pill px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-bold text-amber-200">
+                <span>🎁</span>
+                <span id="hud-gift-text">DELIVER</span>
+            </div>
+
+            <!-- Stage Indicator -->
+            <div class="hud-pill px-2.5 py-1.5 rounded-full flex items-center gap-1 text-xs font-extrabold text-emerald-300">
+                <span>STAGE</span>
+                <span id="hud-stage-text">1/2</span>
+            </div>
+
+            <!-- Noise Indicator -->
+            <div class="hud-pill px-2.5 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-bold">
+                <span class="text-sky-300">🔊</span>
+                <div class="w-16 h-2 bg-slate-800/90 rounded-full overflow-hidden">
+                    <div id="hud-noise-bar" class="h-full w-0 bg-sky-400 rounded-full transition-all duration-75"></div>
+                </div>
+                <span id="hud-db-text" class="text-[10px] text-sky-200">30dB</span>
+            </div>
+        </div>
+
+        <!-- Right Controls -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <!-- Mode Toggle: CHAOS (Pure QWOP) vs EASY (Auto-balance assist) -->
+            <button id="btn-mode" class="hud-pill px-3 py-1.5 rounded-full text-[11px] font-extrabold tracking-wider uppercase text-amber-300 hover:bg-slate-800/90 active:scale-95 transition">
+                MODE: CHAOS
+            </button>
+            <button id="btn-mute" class="hud-pill w-8 h-8 rounded-full flex items-center justify-center text-sm hover:bg-slate-800/90 active:scale-95 transition" title="Mute Audio">
+                🔊
+            </button>
+            <button id="btn-restart" class="hud-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:bg-slate-800/90 active:scale-95 transition" title="Restart (R)">
+                ↻
+            </button>
+        </div>
+    </div>
+
+    <!-- Compact Visual Limb Key Guide (Bottom Center) -->
+    <div id="key-guide" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 hud-pill px-4 py-2 rounded-2xl flex items-center gap-3 text-[11px] font-bold tracking-wide text-slate-200 pointer-events-none flex-wrap justify-center max-w-[96vw]">
+        <span class="flex items-center gap-1.5">
+            <span class="key-cap" data-key="KeyW">W</span>
+            <span class="key-cap" data-key="KeyA">A</span>
+            <span class="key-cap" data-key="KeyS">S</span>
+            <span class="key-cap" data-key="KeyD">D</span>
+            걷기
+        </span>
+        <span class="text-white/20">|</span>
+        <span class="flex items-center gap-1.5"><span class="key-cap px-2" data-key="Space">SPACE</span> 점프 / 선물 놓기</span>
+        <span class="text-white/20">|</span>
+        <span class="flex items-center gap-1.5"><span class="text-sky-300">🔄</span> 드래그: 시점 회전</span>
+    </div>
+
+    <!-- Subtle Status Toast -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-20 pointer-events-none opacity-0 transition-opacity duration-200 hud-pill px-4 py-1.5 rounded-full text-xs font-extrabold text-amber-300 tracking-wide">
+        HO HO... OOPS!
+    </div>
+
+    <!-- Start / End Overlay -->
+    <div id="overlay" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+        <div class="overlay-fade hud-pill rounded-3xl px-7 py-8 max-w-sm w-full text-center border border-white/15">
+            <div id="overlay-emoji" class="text-6xl mb-3">🎅</div>
+            <h1 id="overlay-title" class="text-2xl sm:text-3xl font-black tracking-tight text-white mb-1">
+                흐물흐물 산타
+            </h1>
+            <p id="overlay-subtitle" class="text-xs text-slate-300 mb-6 leading-relaxed">
+        마우스로 산타의 머리·몸통·팔·다리를 하나씩 움직여<br>
+        들키지 않고 트리에 선물을 놓으세요!
+    </p>
+            <button id="overlay-btn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 active:scale-95 text-white font-extrabold text-sm tracking-wider uppercase shadow-lg shadow-rose-900/50 transition">
+                시작하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+    /**
+     * =====================================================================
+     *  WOBBLY SANTA DELIVERY
+     *  3D Floppy Physics / Ragdoll Stealth Christmas Game (Three.js)
+     * =====================================================================
+     */
+
+    // ---------------------------------------------------------------------
+    // 1. Procedural Web Audio API Sound Effects
+    // ---------------------------------------------------------------------
+    class SoundEngine {
+        constructor() {
+            this.ctx = null;
+            this.muted = false;
+            this.lastJingle = 0;
+            this.lastBoing = 0;
+            this.lastAlert = 0;
+        }
+
+        init() {
+            if (!this.ctx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) this.ctx = new AC();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        }
+
+        toggleMute() {
+            this.muted = !this.muted;
+            return this.muted;
+        }
+
+        playJingle(intensity = 0.5) {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            if (now - this.lastJingle < 0.22) return;
+            this.lastJingle = now;
+
+            const freqs = [1760, 2217, 2637];
+            freqs.forEach((f, i) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f + Math.random() * 80, now + i * 0.012);
+                const vol = Math.min(0.055, 0.02 + intensity * 0.03);
+                gain.gain.setValueAtTime(0.001, now + i * 0.012);
+                gain.gain.exponentialRampToValueAtTime(vol, now + i * 0.012 + 0.008);
+                gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.012 + 0.14);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now + i * 0.012);
+                osc.stop(now + i * 0.012 + 0.16);
+            });
+        }
+
+        playBoing() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            if (now - this.lastBoing < 0.25) return;
+            this.lastBoing = now;
+
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(160 + Math.random() * 40, now);
+            osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+            osc.frequency.exponentialRampToValueAtTime(190, now + 0.22);
+            gain.gain.setValueAtTime(0.09, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.26);
+        }
+
+        playThud(strength = 1) {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(115, now);
+            osc.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+            const vol = Math.min(0.22, 0.08 + strength * 0.12);
+            gain.gain.setValueAtTime(vol, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.22);
+        }
+
+        playChime() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((f, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, now + idx * 0.08);
+                gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+                gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.08 + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.5);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now + idx * 0.08);
+                osc.stop(now + idx * 0.08 + 0.55);
+            });
+        }
+
+        playAlertTick(level) {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            if (now - this.lastAlert < 0.16) return;
+            this.lastAlert = now;
+
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(260 + level * 460, now);
+            gain.gain.setValueAtTime(0.035, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.09);
+        }
+
+        playCaught() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(360, now);
+            osc.frequency.linearRampToValueAtTime(90, now + 0.55);
+            gain.gain.setValueAtTime(0.16, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.62);
+        }
+
+        playGrab() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(320, now);
+            osc.frequency.exponentialRampToValueAtTime(580, now + 0.06);
+            gain.gain.setValueAtTime(0.09, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.1);
+        }
+    }
+
+    const sfx = new SoundEngine();
+
+    // ---------------------------------------------------------------------
+    // 2. Game State & DOM References
+    // ---------------------------------------------------------------------
+    const container = document.getElementById('canvas-container');
+    const overlay = document.getElementById('overlay');
+    const overlayEmoji = document.getElementById('overlay-emoji');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlaySubtitle = document.getElementById('overlay-subtitle');
+    const overlayBtn = document.getElementById('overlay-btn');
+
+    const hudAlertBar = document.getElementById('hud-alert-bar');
+    const eyeIcon = document.getElementById('eye-icon');
+    const hudGiftText = document.getElementById('hud-gift-text');
+    const hudNoiseBar = document.getElementById('hud-noise-bar');
+    const btnMode = document.getElementById('btn-mode');
+    const btnMute = document.getElementById('btn-mute');
+    const btnRestart = document.getElementById('btn-restart');
+    const toastEl = document.getElementById('toast');
+
+    let gameState = 'start'; // start | playing | caught | win
+    let currentStage = 1;    // 1 = teenager only, 2 = teenager + guard dog
+    let easyMode = false;    // false = pure CHAOS QWOP, true = forgiving auto-balance
+    let alertLevel = 0;
+    let noiseLevel = 0;
+    const NOISE_WAKE_THRESHOLD = 0.85; // ~78dB+ wakes the baby and triggers game over
+    let giftState = 'holding'; // holding | dropped | stolen | delivered
+    let toastTimer = 0;
+    let dogStealCooldown = 0;
+    const keys = {};
+    let cameraYaw = 0;
+    let isDragging = false;
+    let isCameraDragging = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+
+    // Mouse Limb Grabbing (Raycasting) State
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let hoveredPart = null;
+    let grabbedPart = null;
+    let walkCycle = 0;
+    const platforms = []; // { mesh, minX, maxX, minZ, maxZ, topY }
+    const grabbables = []; // kept empty for non-joint walking mode
+
+    // ---------------------------------------------------------------------
+    // 3. Three.js Scene, Camera, Renderer, Lighting
+    // ---------------------------------------------------------------------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1224);
+    scene.fog = new THREE.FogExp2(0x0b1224, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 7.5, 11);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = false;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    container.appendChild(renderer.domElement);
+
+    // Flat, uniform lighting with no dynamic shadows or point-light effects
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.05);
+    scene.add(ambientLight);
+
+    const moonLight = new THREE.DirectionalLight(0xffffff, 0.25);
+    moonLight.position.set(0, 18, 8);
+    scene.add(moonLight);
+
+    const fireLight = null;
+    const treeLight = null;
+
+    // ---------------------------------------------------------------------
+    // 4. Procedural Textures (Wood floor & Rug)
+    // ---------------------------------------------------------------------
+    function createWoodTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const g = c.getContext('2d');
+        g.fillStyle = '#4a2e1b';
+        g.fillRect(0, 0, 256, 256);
+        for (let y = 0; y < 256; y += 32) {
+            const shade = (y / 32) % 2 === 0 ? '#543520' : '#422816';
+            g.fillStyle = shade;
+            g.fillRect(0, y, 256, 30);
+            g.fillStyle = '#2d1a0e';
+            g.fillRect(0, y + 30, 256, 2);
+            // Plank grain
+            for (let i = 0; i < 10; i++) {
+                g.fillStyle = 'rgba(255,220,180,0.04)';
+                g.fillRect(0, y + Math.random() * 28, 256, 1.5);
+            }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(6, 5);
+        return tex;
+    }
+
+    // ---------------------------------------------------------------------
+    // 5. Cozy 3D Christmas Living Room Environment
+    // ---------------------------------------------------------------------
+    const ROOM_W = 19;
+    const ROOM_D = 15;
+    const obstacles = [];       // Static AABB colliders {minX, maxX, minZ, maxZ, name}
+    const knockables = [];      // Physics props Santa can bump over!
+    const noiseRipples = [];    // Expanding floor rings
+    const confettiParticles = [];
+
+    function buildRoom() {
+        // Wooden floor
+        const floorMat = new THREE.MeshStandardMaterial({
+            map: createWoodTexture(),
+            roughness: 0.78,
+            metalness: 0.05
+        });
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        // Walls (back & sides, low front trim so camera sees clearly)
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b2c35, roughness: 0.9 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0x261a14, roughness: 0.8 });
+
+        // Back wall
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 6.5, 0.4), wallMat);
+        backWall.position.set(0, 3.25, -ROOM_D / 2);
+        backWall.receiveShadow = true;
+        scene.add(backWall);
+
+        // Left wall
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6.5, ROOM_D), wallMat);
+        leftWall.position.set(-ROOM_W / 2, 3.25, 0);
+        leftWall.receiveShadow = true;
+        scene.add(leftWall);
+
+        // Right wall
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6.5, ROOM_D), wallMat);
+        rightWall.position.set(ROOM_W / 2, 3.25, 0);
+        rightWall.receiveShadow = true;
+        scene.add(rightWall);
+
+        // Frosty Window on back wall
+        const winFrame = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.8, 0.25), trimMat);
+        winFrame.position.set(-1.5, 3.0, -ROOM_D / 2 + 0.15);
+        scene.add(winFrame);
+        const winGlass = new THREE.Mesh(
+            new THREE.BoxGeometry(4.1, 2.3, 0.12),
+            new THREE.MeshBasicMaterial({ color: 0x162b52 })
+        );
+        winGlass.position.set(-1.5, 3.0, -ROOM_D / 2 + 0.22);
+        scene.add(winGlass);
+        // Window mullions
+        const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 0.18), trimMat);
+        vBar.position.set(-1.5, 3.0, -ROOM_D / 2 + 0.26);
+        scene.add(vBar);
+        const hBar = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.14, 0.18), trimMat);
+        hBar.position.set(-1.5, 3.0, -ROOM_D / 2 + 0.26);
+        scene.add(hBar);
+
+        // Cozy Red/Gold Rug
+        const rug = new THREE.Mesh(
+            new THREE.BoxGeometry(9.5, 0.04, 6.5),
+            new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.95 })
+        );
+        rug.position.set(0.5, 0.02, -0.5);
+        rug.receiveShadow = true;
+        scene.add(rug);
+
+        const rugBorder = new THREE.Mesh(
+            new THREE.BoxGeometry(8.9, 0.045, 5.9),
+            new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 })
+        );
+        rugBorder.position.set(0.5, 0.022, -0.5);
+        rugBorder.receiveShadow = true;
+        scene.add(rugBorder);
+
+        const rugInner = new THREE.Mesh(
+            new THREE.BoxGeometry(8.4, 0.05, 5.4),
+            new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.95 })
+        );
+        rugInner.position.set(0.5, 0.024, -0.5);
+        rugInner.receiveShadow = true;
+        scene.add(rugInner);
+
+        // Fireplace on left side (Santa's starting / escape zone)
+        const brickMat = new THREE.MeshStandardMaterial({ color: 0x6b2c2c, roughness: 0.9 });
+        const fpBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.8, 2.8), brickMat);
+        fpBase.position.set(-ROOM_W / 2 + 0.75, 1.4, 2.8);
+        fpBase.castShadow = true;
+        fpBase.receiveShadow = true;
+        scene.add(fpBase);
+
+        const mantle = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.25, 3.2), trimMat);
+        mantle.position.set(-ROOM_W / 2 + 0.85, 2.85, 2.8);
+        scene.add(mantle);
+
+        const fireOpening = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 1.4, 1.7),
+            new THREE.MeshBasicMaterial({ color: 0x1a0905 })
+        );
+        fireOpening.position.set(-ROOM_W / 2 + 1.32, 0.72, 2.8);
+        scene.add(fireOpening);
+
+        // Glowing flame cones
+        window.flames = [];
+        for (let i = 0; i < 3; i++) {
+            const fMat = new THREE.MeshBasicMaterial({ color: i === 1 ? 0xffe066 : 0xff6b1a });
+            const flame = new THREE.Mesh(new THREE.ConeGeometry(0.26 + (i === 1 ? 0.09 : 0), 0.85 + (i === 1 ? 0.25 : 0), 6), fMat);
+            flame.position.set(-ROOM_W / 2 + 1.32, 0.45, 2.4 + i * 0.4);
+            scene.add(flame);
+            window.flames.push(flame);
+        }
+
+        // Knockable Props (large, tightly packed clusters along the route to the tree)
+        const knockableSpecs = [
+            // Organic scatter around left/starting zone
+            { x: -6.5, z: 4.3, type: 'box', color: 0x2563eb, r: 0.62, s: 1.55 },
+            { x: -5.3, z: 3.1, type: 'vase', color: 0xeab308, r: 0.56, s: 1.5 },
+            { x: -6.8, z: 2.2, type: 'box', color: 0x16a34a, r: 0.62, s: 1.5 },
+            { x: -4.2, z: 4.5, type: 'mug', color: 0xf8fafc, r: 0.5, s: 1.75 },
+            { x: -4.7, z: 1.4, type: 'box', color: 0x9333ea, r: 0.62, s: 1.55 },
+            // Scattered pockets around the central bed
+            { x: -3.2, z: 3.3, type: 'vase', color: 0xec4899, r: 0.58, s: 1.55 },
+            { x: -2.4, z: -3.6, type: 'box', color: 0xf97316, r: 0.64, s: 1.6 },
+            { x: -3.8, z: -1.9, type: 'mug', color: 0xf8fafc, r: 0.5, s: 1.8 },
+            { x: -1.2, z: 4.2, type: 'box', color: 0x0ea5e9, r: 0.62, s: 1.55 },
+            { x: -0.4, z: -4.8, type: 'vase', color: 0x10b981, r: 0.58, s: 1.55 },
+            { x: 1.8, z: 4.6, type: 'box', color: 0xdc2626, r: 0.64, s: 1.6 },
+            { x: 2.5, z: -4.4, type: 'mug', color: 0xf8fafc, r: 0.52, s: 1.8 },
+            { x: 3.3, z: 3.7, type: 'box', color: 0xfacc15, r: 0.64, s: 1.6 },
+            { x: -4.9, z: -4.1, type: 'vase', color: 0x8b5cf6, r: 0.58, s: 1.55 },
+            { x: 0.8, z: -3.5, type: 'box', color: 0x06b6d4, r: 0.64, s: 1.6 },
+            // Scattered pockets toward the right & Christmas tree
+            { x: 4.5, z: 4.2, type: 'vase', color: 0xf43f5e, r: 0.58, s: 1.55 },
+            { x: 5.8, z: 2.6, type: 'box', color: 0x84cc16, r: 0.64, s: 1.6 },
+            { x: 3.9, z: -2.3, type: 'mug', color: 0xf8fafc, r: 0.52, s: 1.8 },
+            { x: 6.9, z: 1.1, type: 'box', color: 0xf59e0b, r: 0.64, s: 1.6 },
+            { x: 4.8, z: -5.5, type: 'vase', color: 0xef4444, r: 0.58, s: 1.55 },
+            { x: 7.7, z: -1.4, type: 'box', color: 0x3b82f6, r: 0.64, s: 1.6 },
+            { x: 5.6, z: -0.7, type: 'mug', color: 0xf8fafc, r: 0.52, s: 1.8 },
+            { x: 8.1, z: -3.3, type: 'box', color: 0xa855f7, r: 0.64, s: 1.6 },
+            { x: 2.9, z: 1.6, type: 'box', color: 0x22c55e, r: 0.64, s: 1.6 },
+            { x: -2.7, z: 0.6, type: 'vase', color: 0xf97316, r: 0.58, s: 1.55 },
+            { x: 3.7, z: 0.2, type: 'box', color: 0xe11d48, r: 0.64, s: 1.6 },
+            { x: -6.1, z: -0.8, type: 'mug', color: 0xf8fafc, r: 0.52, s: 1.8 },
+            { x: 6.4, z: -6.1, type: 'box', color: 0x06b6d4, r: 0.64, s: 1.6 },
+            { x: -1.9, z: 2.4, type: 'vase', color: 0xfacc15, r: 0.58, s: 1.55 },
+            { x: 1.3, z: 2.9, type: 'box', color: 0x6366f1, r: 0.64, s: 1.6 },
+            { x: 7.8, z: 3.8, type: 'vase', color: 0x10b981, r: 0.58, s: 1.55 },
+            { x: -7.5, z: 0.8, type: 'box', color: 0xec4899, r: 0.64, s: 1.6 }
+        ];
+        knockableSpecs.forEach(spec => {
+            let mesh;
+            const scale = spec.s || 1.4;
+            let baseY = 0.28 * scale;
+            if (spec.type === 'mug') {
+                mesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.16 * scale, 0.14 * scale, 0.26 * scale, 10),
+                    new THREE.MeshBasicMaterial({ color: spec.color })
+                );
+                baseY = 0.15 * scale;
+            } else if (spec.type === 'vase') {
+                mesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.2 * scale, 0.26 * scale, 0.58 * scale, 10),
+                    new THREE.MeshBasicMaterial({ color: spec.color })
+                );
+                baseY = 0.29 * scale;
+            } else {
+                mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.58 * scale, 0.58 * scale, 0.58 * scale),
+                    new THREE.MeshBasicMaterial({ color: spec.color })
+                );
+                baseY = 0.29 * scale;
+            }
+            mesh.position.set(spec.x, baseY, spec.z);
+            scene.add(mesh);
+            knockables.push({
+                mesh,
+                homeX: spec.x,
+                homeY: baseY,
+                homeZ: spec.z,
+                vx: 0,
+                vy: 0,
+                vz: 0,
+                rotV: 0,
+                knocked: false,
+                r: spec.r,
+                restY: baseY
+            });
+        });
+
+        // Twinkling Christmas Tree (Target!)
+        window.treePos = new THREE.Vector3(7.2, 0, -4.8);
+        const treeGroup = new THREE.Group();
+        treeGroup.position.copy(window.treePos);
+
+        const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.28, 0.35, 0.9, 8),
+            new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 })
+        );
+        trunk.position.y = 0.45;
+        trunk.castShadow = true;
+        treeGroup.add(trunk);
+
+        const pineMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.8 });
+        [
+            { r: 1.9, h: 2.0, y: 1.7 },
+            { r: 1.5, h: 1.7, y: 2.9 },
+            { r: 1.05, h: 1.5, y: 3.9 }
+        ].forEach(tier => {
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(tier.r, tier.h, 12), pineMat);
+            cone.position.y = tier.y;
+            cone.castShadow = true;
+            treeGroup.add(cone);
+        });
+
+        // Glowing star on top
+        const star = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.32, 0),
+            new THREE.MeshBasicMaterial({ color: 0xfde047 })
+        );
+        star.position.y = 4.9;
+        treeGroup.add(star);
+
+        // Twinkling fairy bulbs
+        window.bulbs = [];
+        const bulbColors = [0xfde047, 0xf43f5e, 0x38bdf8, 0x4ade80, 0xffffff];
+        for (let i = 0; i < 18; i++) {
+            const h = 1.2 + Math.random() * 2.8;
+            const rad = (1 - (h - 1.0) / 3.4) * 1.45 + 0.2;
+            const ang = i * 1.4;
+            const bMat = new THREE.MeshBasicMaterial({ color: bulbColors[i % bulbColors.length] });
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), bMat);
+            bulb.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+            treeGroup.add(bulb);
+            window.bulbs.push({ mesh: bulb, phase: Math.random() * Math.PI * 2 });
+        }
+
+        scene.add(treeGroup);
+
+        // Target glowing ring under the tree
+        window.treeRing = new THREE.Mesh(
+            new THREE.RingGeometry(1.75, 2.25, 36),
+            new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+        );
+        window.treeRing.rotation.x = -Math.PI / 2;
+        window.treeRing.position.set(window.treePos.x, 0.05, window.treePos.z);
+        scene.add(window.treeRing);
+
+        // Large Bed & Sleeping Teenager in the center of the room
+        const bedGroup = new THREE.Group();
+        bedGroup.position.set(0, 0, 0);
+        bedGroup.rotation.y = -Math.PI / 2;
+
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.75 });
+        const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.45, 2.3), frameMat);
+        bedFrame.position.y = 0.28;
+        bedFrame.castShadow = true;
+        bedFrame.receiveShadow = true;
+        bedGroup.add(bedFrame);
+
+        const headboard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.55, 2.35), frameMat);
+        headboard.position.set(1.62, 0.95, 0);
+        headboard.castShadow = true;
+        bedGroup.add(headboard);
+
+        const mattress = new THREE.Mesh(
+            new THREE.BoxGeometry(3.25, 0.34, 2.08),
+            new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.9 })
+        );
+        mattress.position.y = 0.65;
+        mattress.castShadow = true;
+        mattress.receiveShadow = true;
+        bedGroup.add(mattress);
+
+        const pillow = new THREE.Mesh(
+            new THREE.BoxGeometry(0.65, 0.18, 1.25),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 })
+        );
+        pillow.position.set(1.18, 0.86, 0);
+        bedGroup.add(pillow);
+
+        const duvet = new THREE.Mesh(
+            new THREE.BoxGeometry(2.15, 0.28, 2.12),
+            new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.82 })
+        );
+        duvet.position.set(-0.48, 0.86, 0);
+        duvet.castShadow = true;
+        bedGroup.add(duvet);
+
+        // Teenager meshes (taller body, hoodie, hair)
+        const teenSkinMat = new THREE.MeshStandardMaterial({ color: 0xffd1a9, roughness: 0.7 });
+        const teenHead = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 12), teenSkinMat);
+        teenHead.position.set(1.15, 0.96, 0);
+        teenHead.castShadow = true;
+        bedGroup.add(teenHead);
+
+        const teenHair = new THREE.Mesh(
+            new THREE.SphereGeometry(0.32, 12, 12),
+            new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.9 })
+        );
+        teenHair.position.set(1.22, 1.04, 0);
+        teenHair.scale.set(1.05, 0.85, 1.02);
+        bedGroup.add(teenHair);
+
+        const hoodie = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 0.42, 0.72),
+            new THREE.MeshStandardMaterial({ color: 0x6366f1, roughness: 0.8 })
+        );
+        hoodie.position.set(0.45, 0.86, 0);
+        hoodie.castShadow = true;
+        bedGroup.add(hoodie);
+
+        // Sleepy "Zzz" sprite above bed
+        const zzzCanvas = document.createElement('canvas');
+        zzzCanvas.width = 128; zzzCanvas.height = 64;
+        const zzzCtx = zzzCanvas.getContext('2d');
+        zzzCtx.fillStyle = '#c4b5fd';
+        zzzCtx.font = 'bold 34px Inter, sans-serif';
+        zzzCtx.textAlign = 'center';
+        zzzCtx.fillText('Zzz...', 64, 44);
+        const zzzTex = new THREE.CanvasTexture(zzzCanvas);
+        const zzzSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: zzzTex, transparent: true }));
+        zzzSprite.position.set(0.2, 2.05, 0);
+        zzzSprite.scale.set(1.8, 0.9, 1);
+        bedGroup.add(zzzSprite);
+
+        scene.add(bedGroup);
+        window.teenBed = { group: bedGroup, head: teenHead, zzz: zzzSprite, awake: false };
+        obstacles.push({ minX: -1.35, maxX: 1.35, minZ: -1.85, maxZ: 1.85, name: 'bed' });
+
+        // Decorative Snow outside window
+        window.snowGroup = new THREE.Group();
+        const snowGeo = new THREE.SphereGeometry(0.07, 4, 4);
+        const snowMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+        for (let i = 0; i < 40; i++) {
+            const s = new THREE.Mesh(snowGeo, snowMat);
+            s.position.set(
+                -1.5 + (Math.random() - 0.5) * 4.0,
+                1.8 + Math.random() * 2.3,
+                -ROOM_D / 2 + 0.19
+            );
+            window.snowGroup.add(s);
+        }
+        scene.add(window.snowGroup);
+
+        // Jump-map platforms removed; ground level is used directly
+        platforms.length = 0;
+        window.treePos.y = 0;
+        treeGroup.position.y = 0;
+        window.treeRing.position.y = 0.04;
+    }
+
+    buildRoom();
+
+    // ---------------------------------------------------------------------
+    // 6. Articulated Floppy 3D Santa (Spring-Damper Limb Simulation)
+    // ---------------------------------------------------------------------
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.75 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xffd1a9, roughness: 0.7 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+    const beltMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.6, roughness: 0.3 });
+
+    // Glowing Tether Line for grabbed limb
+    const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const tetherMat = new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95 });
+    const tetherLine = new THREE.Line(tetherGeo, tetherMat);
+    tetherLine.visible = false;
+    scene.add(tetherLine);
+
+    const grabMarker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85 })
+    );
+    grabMarker.visible = false;
+    scene.add(grabMarker);
+
+    function registerGrabbable(mesh, part) {
+        mesh.userData.grabPart = part;
+        grabbables.push(mesh);
+    }
+
+    // Hover glow helpers for body parts (head, torso, and the 4 limbs)
+    const limbGroups = { head: [], torso: [], lArm: [], rArm: [], lLeg: [], rLeg: [] };
+    const prevAnchors = {
+        lLeg: new THREE.Vector3(),
+        rLeg: new THREE.Vector3(),
+        lArm: new THREE.Vector3(),
+        rArm: new THREE.Vector3(),
+        ready: false
+    };
+    function registerLimbGlow(mesh, part) {
+        if (limbGroups[part]) limbGroups[part].push(mesh);
+    }
+    function setLimbHoverHighlight(part, active) {
+        if (!part || !limbGroups[part]) return;
+        limbGroups[part].forEach(m => {
+            if (m.material && 'emissive' in m.material) {
+                m.material.emissive.setHex(active ? 0xf59e0b : 0x000000);
+                m.material.emissiveIntensity = active ? 0.55 : 0;
+            }
+        });
+    }
+
+    const santa = {
+        pos: new THREE.Vector3(-7.4, 1.15, 4.4),
+        vel: new THREE.Vector3(),
+        yaw: -0.65,
+        yawVel: 0,
+        pitch: 0,
+        pitchVel: 0,
+        roll: 0,
+        rollVel: 0,
+        fallen: false,
+        // Articulated limb angles & angular velocities
+        limbs: {
+            lLeg: { angle: 0, vel: 0, knee: 0.15, kneeVel: 0 },
+            rLeg: { angle: 0, vel: 0, knee: 0.15, kneeVel: 0 },
+            lArm: { angle: 0.25, vel: 0, raise: 0, raiseVel: 0 },
+            rArm: { angle: 0.25, vel: 0, raise: 0, raiseVel: 0 },
+            head: { pitch: 0, pitchVel: 0, yaw: 0, yawVel: 0 },
+            hat:  { angle: 0, vel: 0 }
+        },
+        root: new THREE.Group(),
+        torsoPivot: new THREE.Group()
+    };
+
+    // Build Santa meshes
+    santa.root.add(santa.torsoPivot);
+
+    // Coat Torso + Round Belly (grabbable to tilt/sway/nudge Santa's body)
+    const torsoMat = redMat.clone();
+    const torsoMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.95, 12), torsoMat);
+    torsoMesh.position.y = 0.45;
+    torsoMesh.castShadow = true;
+    santa.torsoPivot.add(torsoMesh);
+
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.48, 14, 12), torsoMat);
+    belly.position.set(0, 0.35, 0.18);
+    belly.scale.set(1, 0.9, 0.85);
+    belly.castShadow = true;
+    santa.torsoPivot.add(belly);
+
+    registerGrabbable(torsoMesh, 'torso');
+    registerGrabbable(belly, 'torso');
+    registerLimbGlow(torsoMesh, 'torso');
+    registerLimbGlow(belly, 'torso');
+
+    // Belt + Gold Buckle
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.52, 0.16, 12), beltMat);
+    belt.position.y = 0.22;
+    santa.torsoPivot.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.08), goldMat);
+    buckle.position.set(0, 0.22, 0.51);
+    santa.torsoPivot.add(buckle);
+
+    // Head + Beard + Nose + Floppy Pom-Pom Hat (grabbable to nod/turn/topple Santa)
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 1.08, 0.05);
+    santa.torsoPivot.add(headPivot);
+
+    const headMat = skinMat.clone();
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), headMat);
+    head.castShadow = true;
+    headPivot.add(head);
+
+    const beardMat = whiteMat.clone();
+    const beard = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), beardMat);
+    beard.position.set(0, -0.14, 0.16);
+    beard.scale.set(1.05, 0.9, 0.75);
+    headPivot.add(beard);
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), new THREE.MeshStandardMaterial({ color: 0xf43f5e }));
+    nose.position.set(0, -0.02, 0.31);
+    headPivot.add(nose);
+
+    registerGrabbable(head, 'head');
+    registerGrabbable(beard, 'head');
+    registerLimbGlow(head, 'head');
+    registerLimbGlow(beard, 'head');
+
+    const hatPivot = new THREE.Group();
+    hatPivot.position.set(0, 0.24, -0.02);
+    headPivot.add(hatPivot);
+
+    const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.62, 12), redMat);
+    hatCone.position.set(0, 0.28, -0.06);
+    hatCone.rotation.x = -0.35;
+    hatCone.castShadow = true;
+    hatPivot.add(hatCone);
+
+    const hatTrim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.08, 8, 16), whiteMat);
+    hatTrim.rotation.x = Math.PI / 2;
+    hatTrim.position.y = 0.02;
+    hatPivot.add(hatTrim);
+
+    const pomPom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), whiteMat);
+    pomPom.position.set(0, 0.56, -0.26);
+    hatPivot.add(pomPom);
+
+    // Helper to create articulated arm
+    function createArm(side) {
+        const armMat = redMat.clone();
+        const mittenMat = whiteMat.clone();
+        const shoulder = new THREE.Group();
+        shoulder.position.set(side * 0.52, 0.82, 0);
+        santa.torsoPivot.add(shoulder);
+
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.45, 8), armMat);
+        upper.position.y = -0.22;
+        upper.castShadow = true;
+        shoulder.add(upper);
+
+        const elbow = new THREE.Group();
+        elbow.position.y = -0.44;
+        shoulder.add(elbow);
+
+        const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.42, 8), armMat);
+        lower.position.y = -0.2;
+        lower.castShadow = true;
+        elbow.add(lower);
+
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.1, 8), whiteMat);
+        cuff.position.y = -0.38;
+        elbow.add(cuff);
+
+        const mitten = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), mittenMat);
+        mitten.position.y = -0.48;
+        elbow.add(mitten);
+
+        const partName = side < 0 ? 'lArm' : 'rArm';
+        registerGrabbable(upper, partName);
+        registerGrabbable(lower, partName);
+        registerGrabbable(mitten, partName);
+        registerLimbGlow(upper, partName);
+        registerLimbGlow(lower, partName);
+        registerLimbGlow(mitten, partName);
+
+        return { shoulder, elbow, anchor: mitten };
+    }
+
+    const lArmObj = createArm(-1);
+    const rArmObj = createArm(1);
+
+    // Helper to create articulated leg
+    function createLeg(side) {
+        const legMat = redMat.clone();
+        const bMat = bootMat.clone();
+        const hip = new THREE.Group();
+        hip.position.set(side * 0.26, 0.0, 0);
+        santa.torsoPivot.add(hip);
+
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.5, 8), legMat);
+        upper.position.y = -0.24;
+        upper.castShadow = true;
+        hip.add(upper);
+
+        const knee = new THREE.Group();
+        knee.position.y = -0.48;
+        hip.add(knee);
+
+        const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.13, 0.48, 8), legMat);
+        lower.position.y = -0.22;
+        lower.castShadow = true;
+        knee.add(lower);
+
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.42), bMat);
+        boot.position.set(0, -0.48, 0.1);
+        boot.castShadow = true;
+        knee.add(boot);
+
+        const partName = side < 0 ? 'lLeg' : 'rLeg';
+        registerGrabbable(upper, partName);
+        registerGrabbable(lower, partName);
+        registerGrabbable(boot, partName);
+        registerLimbGlow(upper, partName);
+        registerLimbGlow(lower, partName);
+        registerLimbGlow(boot, partName);
+
+        return { hip, knee, anchor: boot };
+    }
+
+    const lLegObj = createLeg(-1);
+    const rLegObj = createLeg(1);
+
+    scene.add(santa.root);
+
+    // ---------------------------------------------------------------------
+    // 7. The Christmas Gift (Held / Dropped / Delivered)
+    // ---------------------------------------------------------------------
+    const giftMesh = new THREE.Group();
+    const gBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.52, 0.56),
+        new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 })
+    );
+    gBox.castShadow = true;
+    giftMesh.add(gBox);
+    const ribbonA = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.54, 0.12), goldMat);
+    giftMesh.add(ribbonA);
+    const ribbonB = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.54, 0.58), goldMat);
+    giftMesh.add(ribbonB);
+    scene.add(giftMesh);
+
+    // ---------------------------------------------------------------------
+    // 8. Patrolling Enemies (Sleepy Kid + Cute Guard Dog) with Floor Vision Cones
+    // ---------------------------------------------------------------------
+    function createVisionCone(range, angleRad) {
+        const shape = new THREE.Shape();
+        shape.moveTo(0, 0);
+        const segs = 18;
+        for (let i = 0; i <= segs; i++) {
+            const a = -angleRad / 2 + (angleRad * i) / segs;
+            shape.lineTo(Math.cos(a) * range, Math.sin(a) * range);
+        }
+        shape.closePath();
+
+        const geo = new THREE.ShapeGeometry(shape);
+        geo.rotateX(Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xfde047,
+            transparent: true,
+            opacity: 0.24,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.y = 0.06;
+        return mesh;
+    }
+
+    const enemies = [];
+    let guardDog = null;
+
+    function buildEnemies() {
+        // Guard dog for Stage 2 (patrols around the central bed and detects Santa)
+        const dogGroup = new THREE.Group();
+        const dogMat = new THREE.MeshBasicMaterial({ color: 0xb45309 });
+        const dogBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.58, 0.52), dogMat);
+        dogBody.position.y = 0.52;
+        dogGroup.add(dogBody);
+
+        const dogHead = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.44), dogMat);
+        dogHead.position.set(0.52, 0.78, 0);
+        dogGroup.add(dogHead);
+
+        const earL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.14), new THREE.MeshBasicMaterial({ color: 0x451a03 }));
+        earL.position.set(0.45, 1.02, 0.16);
+        dogGroup.add(earL);
+        const earR = earL.clone();
+        earR.position.z = -0.16;
+        dogGroup.add(earR);
+
+        const cone = createVisionCone(4.2, Math.PI * 0.48);
+        dogGroup.add(cone);
+
+        dogGroup.position.set(3.2, 0, 2.8);
+        dogGroup.visible = false;
+        scene.add(dogGroup);
+
+        guardDog = {
+            group: dogGroup,
+            cone,
+            angle: 0,
+            radiusX: 4.6,
+            radiusZ: 3.9,
+            speed: 0.72
+        };
+    }
+
+    buildEnemies();
+
+    // ---------------------------------------------------------------------
+    // 9. Noise Ripples & Celebration Confetti
+    // ---------------------------------------------------------------------
+    function spawnNoiseRipple(x, z, strength = 1) {
+        const teenPos = window.teenBed ? window.teenBed.group.position : new THREE.Vector3(0, 0, 0);
+        const dist = Math.hypot(teenPos.x - x, teenPos.z - z);
+        // Proximity amplifies active noise spikes (walking, jumping, knocking props)
+        const proximityMult = 1 + Math.max(0, 1 - dist / 11) * 1.9;
+        const scaledStrength = strength * proximityMult;
+
+        noiseLevel = Math.min(1.2, noiseLevel + scaledStrength * 0.36);
+        const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.2, 0.35, 28),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(x, 0.08, z);
+        scene.add(ring);
+        noiseRipples.push({ mesh: ring, scale: 1, life: 0.7, maxLife: 0.7 });
+
+        const proximityBoost = Math.max(0.2, 1 - dist / 20);
+        alertLevel = Math.min(1, alertLevel + scaledStrength * 0.22 * proximityBoost);
+    }
+
+    function spawnConfetti(x, y, z) {
+        const colors = [0xf43f5e, 0xfde047, 0x34d399, 0x38bdf8, 0xffffff];
+        for (let i = 0; i < 45; i++) {
+            const mesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.04, 0.14),
+                new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
+            );
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+            confettiParticles.push({
+                mesh,
+                vx: (Math.random() - 0.5) * 6,
+                vy: 3 + Math.random() * 5,
+                vz: (Math.random() - 0.5) * 6,
+                rx: (Math.random() - 0.5) * 10,
+                ry: (Math.random() - 0.5) * 10,
+                life: 2.5
+            });
+        }
+    }
+
+    function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.style.opacity = '1';
+        toastTimer = 1.6;
+    }
+
+    function showOverlay(state, emoji, title, subtitle, btnLabel) {
+        gameState = state;
+        overlayEmoji.textContent = emoji;
+        overlayTitle.textContent = title;
+        overlaySubtitle.innerHTML = subtitle;
+        overlayBtn.textContent = btnLabel;
+        overlay.classList.remove('hidden');
+        overlay.style.display = 'flex';
+    }
+
+    function hideOverlay() {
+        overlay.classList.add('hidden');
+        overlay.style.display = 'none';
+    }
+
+    function handleSpaceAction() {
+        const groundY = window.supportGroundY || 0;
+        if (santa.pos.y <= groundY + 1.25 && Math.abs(santa.vel.y) < 0.8) {
+            santa.vel.y = 6.2;
+            sfx.playBoing();
+            // Keep jump decibel spikes moderate so hopping over scattered props stays viable
+            const distToTeen = Math.hypot(santa.pos.x - 0, santa.pos.z - 0);
+            const proxScale = 1 + Math.max(0, 1 - distToTeen / 10) * 0.55;
+            spawnNoiseRipple(santa.pos.x, santa.pos.z, 0.52 * proxScale);
+        }
+
+        if (giftState === 'holding' && window.treePos) {
+            const distToTree = Math.hypot(santa.pos.x - window.treePos.x, santa.pos.z - window.treePos.z);
+            if (distToTree < 3.4) {
+                giftState = 'delivered';
+                hudGiftText.textContent = 'DELIVERED!';
+                giftMesh.position.set(window.treePos.x, window.treePos.y + 0.28, window.treePos.z + 1.1);
+                giftMesh.rotation.set(0, 0, 0);
+                spawnConfetti(window.treePos.x, window.treePos.y + 1.2, window.treePos.z);
+                sfx.playChime();
+                if (currentStage === 1) {
+                    showOverlay(
+                        'win',
+                        '🐕',
+                        '1스테이지 클리어!',
+                        '2스테이지부터는 <strong>경비 강아지</strong>가 추가됩니다!<br>들키면 2스테이지부터 다시 시작합니다.',
+                        '2스테이지 시작'
+                    );
+                } else {
+                    showOverlay(
+                        'win',
+                        '🎄',
+                        '전 스테이지 클리어!',
+                        '청소년과 강아지를 모두 피해 크리스마스 트리 아래에 선물을 놓았습니다!',
+                        '1스테이지부터 다시'
+                    );
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 10. Reset & Game Flow
+    // ---------------------------------------------------------------------
+    function resetGame(stage = currentStage) {
+        currentStage = stage;
+        santa.pos.set(-7.4, 1.15, 4.4);
+        santa.vel.set(0, 0, 0);
+        santa.yaw = -0.7;
+        santa.yawVel = 0;
+        santa.pitch = 0;
+        santa.pitchVel = 0;
+        santa.roll = 0;
+        santa.rollVel = 0;
+        santa.fallen = false;
+
+        Object.values(santa.limbs).forEach(l => {
+            if ('angle' in l) { l.angle = 0; l.vel = 0; }
+            if ('knee' in l) { l.knee = 0.15; l.kneeVel = 0; }
+            if ('raise' in l) { l.raise = 0; l.raiseVel = 0; }
+            if ('pitch' in l) { l.pitch = 0; l.pitchVel = 0; }
+            if ('yaw' in l) { l.yaw = 0; l.yawVel = 0; }
+        });
+
+        giftState = 'holding';
+        alertLevel = 0;
+        noiseLevel = 0;
+        dogStealCooldown = 0;
+        prevAnchors.ready = false;
+        hudGiftText.textContent = 'DELIVER';
+        const stageEl = document.getElementById('hud-stage-text');
+        if (stageEl) stageEl.textContent = `${currentStage}/2`;
+
+        if (window.teenBed) {
+            window.teenBed.awake = false;
+            window.teenBed.head.position.y = 0.96;
+            window.teenBed.zzz.material.opacity = 1;
+        }
+        if (guardDog) {
+            guardDog.angle = 0;
+            guardDog.group.visible = currentStage >= 2;
+            guardDog.group.position.set(guardDog.radiusX, 0, 0);
+        }
+
+        // Reset knockables to their dense scattered positions
+        knockables.forEach(k => {
+            k.mesh.position.set(k.homeX, k.homeY, k.homeZ);
+            k.mesh.rotation.set(0, 0, 0);
+            k.vx = k.vy = k.vz = k.rotV = 0;
+            k.knocked = false;
+        });
+
+        updateHUD();
+    }
+
+    function updateHUD() {
+        const noiseBar = document.getElementById('hud-noise-bar');
+        const dbText = document.getElementById('hud-db-text');
+        const clampedNoise = Math.max(0, Math.min(1, noiseLevel / NOISE_WAKE_THRESHOLD));
+        if (noiseBar) {
+            noiseBar.style.width = `${Math.round(clampedNoise * 100)}%`;
+            noiseBar.classList.toggle('bg-rose-500', clampedNoise >= 0.72);
+            noiseBar.classList.toggle('bg-sky-400', clampedNoise < 0.72);
+        }
+        if (dbText) {
+            const db = Math.round(30 + Math.min(1.2, noiseLevel) * 58);
+            dbText.textContent = `${db}dB`;
+        }
+        if (hudAlertBar) {
+            hudAlertBar.style.width = `${Math.round(alertLevel * 100)}%`;
+        }
+        if (eyeIcon) {
+            eyeIcon.textContent = alertLevel > 0.65 ? '🚨' : '👀';
+        }
+    }
+
+    function updateEnvironment(dt, elapsed) {
+        if (window.flames) {
+            window.flames.forEach((f, idx) => {
+                const flicker = 1 + Math.sin(elapsed * 11 + idx * 1.9) * 0.16;
+                f.scale.set(1, flicker, 1);
+            });
+        }
+        if (window.bulbs) {
+            window.bulbs.forEach(b => {
+                const pulse = 0.55 + 0.45 * Math.sin(elapsed * 3.5 + b.phase);
+                b.mesh.material.color.setHSL(
+                    ((b.phase * 0.3) % 1),
+                    0.9,
+                    0.45 + pulse * 0.25
+                );
+            });
+        }
+        if (window.snowGroup) {
+            window.snowGroup.children.forEach(s => {
+                s.position.y -= dt * 0.45;
+                if (s.position.y < 1.8) s.position.y = 4.05;
+            });
+        }
+        if (window.treeRing) {
+            const pulse = 0.55 + 0.25 * Math.sin(elapsed * 3);
+            window.treeRing.material.opacity = pulse;
+        }
+        updateHUD();
+    }
+
+    // ---------------------------------------------------------------------
+    // 11. Physics & Game Loop Update
+    // ---------------------------------------------------------------------
+    function getPartWorldAnchor(part) {
+        const v = new THREE.Vector3();
+        if (part === 'lArm') lArmObj.anchor.getWorldPosition(v);
+        else if (part === 'rArm') rArmObj.anchor.getWorldPosition(v);
+        else if (part === 'lLeg') lLegObj.anchor.getWorldPosition(v);
+        else if (part === 'rLeg') rLegObj.anchor.getWorldPosition(v);
+        else if (part === 'gift') giftMesh.getWorldPosition(v);
+        else v.copy(santa.pos).add(new THREE.Vector3(0, 0.45, 0));
+        return v;
+    }
+
+    function updateSanta(dt) {
+        const limb = santa.limbs;
+        if (dogStealCooldown > 0) dogStealCooldown = Math.max(0, dogStealCooldown - dt);
+
+        // Smooth WASD / Arrow walking input in camera-relative XZ plane
+        let moveX = 0;
+        let moveZ = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+
+        const inputLen = Math.hypot(moveX, moveZ);
+        if (inputLen > 0) {
+            moveX /= inputLen;
+            moveZ /= inputLen;
+            const sinY = Math.sin(cameraYaw);
+            const cosY = Math.cos(cameraYaw);
+            const worldX = moveX * cosY + moveZ * sinY;
+            const worldZ = -moveX * sinY + moveZ * cosY;
+
+            const walkSpeed = 5.1;
+            santa.vel.x = THREE.MathUtils.lerp(santa.vel.x, worldX * walkSpeed, Math.min(1, dt * 11));
+            santa.vel.z = THREE.MathUtils.lerp(santa.vel.z, worldZ * walkSpeed, Math.min(1, dt * 11));
+
+            const targetYaw = Math.atan2(worldX, worldZ);
+            let diff = targetYaw - santa.yaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            santa.yaw += diff * Math.min(1, dt * 12);
+
+            walkCycle += dt * 10.5;
+            sfx.playJingle(0.25);
+            const distToTeen = Math.hypot(santa.pos.x - 0, santa.pos.z - 0);
+            const moveProxMult = 1 + Math.max(0, 1 - distToTeen / 9.5) * 2.6;
+            noiseLevel = Math.min(1.2, noiseLevel + dt * 0.18 * moveProxMult);
+        } else {
+            santa.vel.x *= Math.exp(-8 * dt);
+            santa.vel.z *= Math.exp(-8 * dt);
+            walkCycle = THREE.MathUtils.lerp(walkCycle, 0, Math.min(1, dt * 6));
+        }
+
+        // Gravity & movement (no jump-map platforms)
+        santa.vel.y -= 16.5 * dt;
+        santa.pos.x += santa.vel.x * dt;
+        santa.pos.y += santa.vel.y * dt;
+        santa.pos.z += santa.vel.z * dt;
+
+        window.supportGroundY = 0;
+        const targetGroundY = 1.12;
+        if (santa.pos.y < targetGroundY) {
+            if (santa.vel.y < -3.0) {
+                sfx.playThud(Math.min(1, Math.abs(santa.vel.y) / 7));
+                const distToTeen = Math.hypot(santa.pos.x - 0, santa.pos.z - 0);
+                const landMult = 1 + Math.max(0, 1 - distToTeen / 10) * 0.45;
+                spawnNoiseRipple(santa.pos.x, santa.pos.z, 0.28 * landMult);
+            }
+            santa.pos.y = targetGroundY;
+            santa.vel.y = 0;
+        }
+
+        // Gentle upright posture & subtle Christmas walk bob
+        santa.pitch = THREE.MathUtils.lerp(santa.pitch, Math.sin(walkCycle) * 0.06, Math.min(1, dt * 10));
+        santa.roll = THREE.MathUtils.lerp(santa.roll, Math.cos(walkCycle) * 0.05, Math.min(1, dt * 10));
+        santa.fallen = false;
+
+        // Room & obstacle AABB collisions
+        const pad = 0.55;
+        santa.pos.x = Math.max(-ROOM_W / 2 + 0.9, Math.min(ROOM_W / 2 - 0.9, santa.pos.x));
+        santa.pos.z = Math.max(-ROOM_D / 2 + 0.9, Math.min(ROOM_D / 2 - 0.9, santa.pos.z));
+
+        for (const obs of obstacles) {
+            const closestX = Math.max(obs.minX, Math.min(santa.pos.x, obs.maxX));
+            const closestZ = Math.max(obs.minZ, Math.min(santa.pos.z, obs.maxZ));
+            const dx = santa.pos.x - closestX;
+            const dz = santa.pos.z - closestZ;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < pad * pad) {
+                const dist = Math.sqrt(distSq) || 0.001;
+                const push = pad - dist;
+                santa.pos.x += (dx / dist) * push;
+                santa.pos.z += (dz / dist) * push;
+            }
+        }
+
+        // Knockable props interaction
+        for (const k of knockables) {
+            const dx = k.mesh.position.x - santa.pos.x;
+            const dz = k.mesh.position.z - santa.pos.z;
+            const dist = Math.hypot(dx, dz);
+            const minDist = k.r + 0.65;
+            if (dist < minDist && dist > 0.001) {
+                const nx = dx / dist;
+                const nz = dz / dist;
+                k.vx += nx * 4.2 + santa.vel.x * 0.7;
+                k.vz += nz * 4.2 + santa.vel.z * 0.7;
+                k.vy = 2.4;
+                k.rotV = (Math.random() - 0.5) * 12;
+                if (!k.knocked) {
+                    k.knocked = true;
+                    sfx.playBoing();
+                    spawnNoiseRipple(k.mesh.position.x, k.mesh.position.z, 0.85);
+                    showToast('CLATTER! SHHH!');
+                }
+            }
+            if (Math.abs(k.vx) > 0.01 || Math.abs(k.vz) > 0.01 || k.mesh.position.y > 0.28) {
+                k.vy -= 12 * dt;
+                k.mesh.position.x += k.vx * dt;
+                k.mesh.position.y += k.vy * dt;
+                k.mesh.position.z += k.vz * dt;
+                k.mesh.rotation.x += k.rotV * dt;
+                k.mesh.rotation.z += k.rotV * 0.7 * dt;
+                if (k.mesh.position.y < k.restY) {
+                    k.mesh.position.y = k.restY;
+                    k.vy *= -0.3;
+                    k.vx *= 0.78;
+                    k.vz *= 0.78;
+                    k.rotV *= 0.8;
+                }
+            }
+        }
+
+        // Automatic rhythmic walk cycle (no manual joint dragging)
+        const swing = Math.sin(walkCycle) * 0.65;
+        limb.lLeg.angle = swing;
+        limb.rLeg.angle = -swing;
+        limb.lLeg.knee = Math.max(0.05, Math.sin(walkCycle) * 0.45 + 0.15);
+        limb.rLeg.knee = Math.max(0.05, -Math.sin(walkCycle) * 0.45 + 0.15);
+        limb.lArm.raise = -swing * 0.6;
+        limb.rArm.raise = swing * 0.6;
+        limb.head.pitch = Math.sin(walkCycle * 2) * 0.05;
+        limb.head.yaw = 0;
+        limb.hat.angle = Math.sin(walkCycle) * 0.12;
+
+        // Apply transforms to Three.js rig
+        santa.root.position.copy(santa.pos);
+        santa.root.rotation.y = santa.yaw;
+        santa.torsoPivot.rotation.x = santa.pitch;
+        santa.torsoPivot.rotation.z = santa.roll;
+
+        lLegObj.hip.rotation.x = limb.lLeg.angle;
+        lLegObj.knee.rotation.x = limb.lLeg.knee;
+        rLegObj.hip.rotation.x = limb.rLeg.angle;
+        rLegObj.knee.rotation.x = limb.rLeg.knee;
+
+        lArmObj.shoulder.rotation.x = limb.lArm.raise;
+        lArmObj.shoulder.rotation.z = 0.22;
+        rArmObj.shoulder.rotation.x = limb.rArm.raise;
+        rArmObj.shoulder.rotation.z = -0.22;
+
+        hatPivot.rotation.x = limb.hat.angle;
+        headPivot.rotation.x = limb.head.pitch;
+        headPivot.rotation.y = limb.head.yaw;
+
+        if (giftState === 'holding') {
+            const gx = santa.pos.x + Math.sin(santa.yaw) * 0.62;
+            const gz = santa.pos.z + Math.cos(santa.yaw) * 0.62;
+            giftMesh.position.set(gx, santa.pos.y + 0.35, gz);
+            giftMesh.rotation.set(0, santa.yaw, 0);
+        }
+    }
+
+    function updateEnemies(dt) {
+        // Naturally decay noise and alert levels over time so players can recover
+        const decayRate = easyMode ? 0.34 : 0.24;
+        noiseLevel = Math.max(0, noiseLevel - dt * decayRate);
+        alertLevel = Math.max(0, alertLevel - dt * (easyMode ? 0.26 : 0.16));
+
+        // Standing still near the bed no longer inflates dB on its own; only movement/jumps/props spike it
+        const teenPos = window.teenBed ? window.teenBed.group.position : new THREE.Vector3(0, 0, 0);
+        const distToTeen = Math.hypot(santa.pos.x - teenPos.x, santa.pos.z - teenPos.z);
+
+        // Stage 2: Guard dog patrol & vision detection
+        if (currentStage >= 2 && guardDog) {
+            guardDog.group.visible = true;
+            guardDog.angle += dt * guardDog.speed;
+            const prevX = guardDog.group.position.x;
+            const prevZ = guardDog.group.position.z;
+            const nx = Math.cos(guardDog.angle) * guardDog.radiusX;
+            const nz = Math.sin(guardDog.angle) * guardDog.radiusZ;
+            guardDog.group.position.set(nx, 0, nz);
+            const heading = Math.atan2(-(nz - prevZ), nx - prevX);
+            guardDog.group.rotation.y = heading;
+
+            const toSantaX = santa.pos.x - nx;
+            const toSantaZ = santa.pos.z - nz;
+            const distToDog = Math.hypot(toSantaX, toSantaZ);
+            const angleToSanta = Math.atan2(-toSantaZ, toSantaX);
+            let diff = angleToSanta - heading;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const inRadar = distToDog < 4.2 && Math.abs(diff) < (Math.PI * 0.48) * 0.5;
+            const touchedDog = distToDog < 1.35;
+
+            if (inRadar || touchedDog) {
+                alertLevel = Math.min(1, alertLevel + dt * 1.45);
+                sfx.playAlertTick(alertLevel);
+                if (gameState === 'playing') {
+                    alertLevel = 1;
+                    sfx.playCaught();
+                    updateHUD();
+                    showOverlay(
+                        'caught',
+                        '🐕',
+                        touchedDog ? '게임 오버! 강아지에게 닿았어요' : '게임 오버! 레이더에 걸렸어요',
+                        touchedDog
+                            ? '2스테이지 경비 강아지에게 닿았습니다. 2스테이지부터 다시 시작합니다.'
+                            : '2스테이지 강아지 시야(레이더)에 들어왔습니다. 2스테이지부터 다시 시작합니다.',
+                        '2스테이지 재시작'
+                    );
+                    return;
+                }
+            }
+        } else if (guardDog) {
+            guardDog.group.visible = false;
+        }
+
+        const effectiveNoise = Math.min(1.2, noiseLevel);
+        alertLevel = Math.max(alertLevel, Math.min(1, effectiveNoise / NOISE_WAKE_THRESHOLD));
+
+        // Twinkle tree bulbs
+        if (window.bulbs) {
+            if (effectiveNoise >= NOISE_WAKE_THRESHOLD && gameState === 'playing') {
+                if (window.teenBed) {
+                    window.teenBed.awake = true;
+                    window.teenBed.head.position.y = 1.15;
+                    window.teenBed.zzz.material.opacity = 0;
+                }
+                alertLevel = 1;
+                sfx.playCaught();
+                updateHUD();
+                showOverlay(
+                    'caught',
+                    '😠',
+                    '청소년이 깼어요!',
+                    currentStage === 2
+                        ? '소음이 한계를 넘었습니다! 2스테이지부터 다시 시작합니다.'
+                        : '침대 근처에서 움직이거나 점프·충돌 소음으로 데시벨이 한계를 넘었습니다!',
+                    currentStage === 2 ? '2스테이지 재시작' : '다시 시도'
+                );
+                return;
+            }
+        }
+
+        // Noise ripples
+        for (let i = noiseRipples.length - 1; i >= 0; i--) {
+            const r = noiseRipples[i];
+            r.life -= dt;
+            r.scale += dt * 7.5;
+            r.mesh.scale.set(r.scale, r.scale, 1);
+            r.mesh.material.opacity = Math.max(0, r.life / r.maxLife) * 0.8;
+            if (r.life <= 0) {
+                scene.remove(r.mesh);
+                noiseRipples.splice(i, 1);
+            }
+        }
+
+        // Confetti
+        for (let i = confettiParticles.length - 1; i >= 0; i--) {
+            const p = confettiParticles[i];
+            p.life -= dt;
+            p.vy -= 9.8 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y += p.vy * dt;
+            p.mesh.position.z += p.vz * dt;
+            p.mesh.rotation.x += p.rx * dt;
+            p.mesh.rotation.y += p.ry * dt;
+            if (p.life <= 0) {
+                scene.remove(p.mesh);
+                confettiParticles.splice(i, 1);
+            }
+        }
+
+        // Toast fade
+        if (toastTimer > 0) {
+            toastTimer -= dt;
+            if (toastTimer <= 0) toastEl.style.opacity = '0';
+        }
+    }
+
+    function updateCamera(dt) {
+        const dist = 9.0;
+        const height = 5.9;
+        const desiredPos = new THREE.Vector3(
+            santa.pos.x + Math.sin(cameraYaw) * dist,
+            santa.pos.y + height,
+            santa.pos.z + Math.cos(cameraYaw) * dist
+        );
+        camera.position.lerp(desiredPos, Math.min(1, dt * 4.5));
+        camera.lookAt(santa.pos.x, santa.pos.y + 0.6, santa.pos.z);
+    }
+
+    // ---------------------------------------------------------------------
+    // 12. Events & Main Animation Loop
+    // ---------------------------------------------------------------------
+    const keyCaps = document.querySelectorAll('.key-cap[data-key]');
+    function refreshKeyCaps() {
+        keyCaps.forEach(el => {
+            if (keys[el.dataset.key]) el.classList.add('active');
+            else el.classList.remove('active');
+        });
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+            e.preventDefault();
+        }
+        keys[e.code] = true;
+        refreshKeyCaps();
+
+        if (e.code === 'Space') {
+            if (gameState === 'playing') handleSpaceAction();
+            else overlayBtn.click();
+        }
+        if (e.code === 'KeyR') {
+            sfx.init();
+            resetGame();
+            hideOverlay();
+            gameState = 'playing';
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+        refreshKeyCaps();
+    });
+
+    function updatePointerNDC(clientX, clientY) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function handlePointerDown(clientX, clientY, button) {
+        sfx.init();
+        lastPointerX = clientX;
+        lastPointerY = clientY;
+
+        if (button === 2 || gameState !== 'playing') {
+            isCameraDragging = true;
+            return;
+        }
+
+        updatePointerNDC(clientX, clientY);
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(grabbables, false);
+        if (hits.length > 0) {
+            grabbedPart = hits[0].object.userData.grabPart;
+            isDragging = true;
+            setLimbHoverHighlight(grabbedPart, true);
+            renderer.domElement.style.cursor = 'grabbing';
+            sfx.playGrab();
+        } else {
+            isCameraDragging = true;
+            renderer.domElement.style.cursor = 'ew-resize';
+        }
+    }
+
+    function handlePointerMove(clientX, clientY) {
+        const dx = clientX - lastPointerX;
+        const dy = clientY - lastPointerY;
+        lastPointerX = clientX;
+        lastPointerY = clientY;
+
+        if (isCameraDragging) {
+            cameraYaw -= dx * 0.0065;
+            return;
+        }
+
+        // Directly rotate the grabbed limb's angle like turning a joint!
+        if (grabbedPart) {
+            const sens = 0.014;
+            if (grabbedPart === 'lLeg' || grabbedPart === 'rLeg') {
+                const limb = santa.limbs[grabbedPart];
+                // Dragging up/down swings leg forward/backward (hip pitch)
+                const deltaAngle = dy * sens;
+                limb.angle = Math.max(-1.35, Math.min(1.15, limb.angle + deltaAngle));
+                limb.vel = deltaAngle * 40;
+                // Horizontal drag slightly steers Santa's facing direction
+                santa.yawVel += (grabbedPart === 'lLeg' ? -dx : dx) * 0.004;
+            } else if (grabbedPart === 'lArm' || grabbedPart === 'rArm') {
+                const limb = santa.limbs[grabbedPart];
+                // Dragging up/down raises/lowers arm
+                const deltaRaise = dy * sens;
+                limb.raise = Math.max(-2.1, Math.min(1.1, limb.raise + deltaRaise));
+                limb.raiseVel = deltaRaise * 35;
+                // Swinging arm helps gently turn Santa
+                santa.yawVel += (grabbedPart === 'lArm' ? dx : -dx) * 0.003;
+                santa.rollVel += dx * 0.002;
+            } else if (grabbedPart === 'torso') {
+                // Dragging torso tilts & sways Santa's body and gives a slight floor slide impulse
+                santa.pitchVel += dy * 0.045;
+                santa.rollVel += dx * 0.045;
+                santa.yawVel += dx * 0.008;
+                const fwdX = Math.sin(santa.yaw);
+                const fwdZ = Math.cos(santa.yaw);
+                const rightX = Math.cos(santa.yaw);
+                const rightZ = -Math.sin(santa.yaw);
+                santa.vel.x += (-fwdX * dy * 0.012 + rightX * dx * 0.012);
+                santa.vel.z += (-fwdZ * dy * 0.012 + rightZ * dx * 0.012);
+            } else if (grabbedPart === 'head') {
+                const headLimb = santa.limbs.head;
+                // Dragging head nods/tilts head and tips Santa's balance
+                headLimb.pitch = Math.max(-0.95, Math.min(0.95, headLimb.pitch + dy * 0.015));
+                headLimb.yaw = Math.max(-1.1, Math.min(1.1, headLimb.yaw - dx * 0.015));
+                santa.pitchVel += dy * 0.032;
+                santa.rollVel += dx * 0.025;
+            }
+            return;
+        }
+
+        updatePointerNDC(clientX, clientY);
+        raycaster.setFromCamera(pointerNDC, camera);
+
+        // Hover feedback with subtle limb glow
+        const hits = raycaster.intersectObjects(grabbables, false);
+        const newHover = hits.length > 0 ? hits[0].object.userData.grabPart : null;
+        if (newHover !== hoveredPart) {
+            setLimbHoverHighlight(hoveredPart, false);
+            hoveredPart = newHover;
+            setLimbHoverHighlight(hoveredPart, true);
+        }
+        renderer.domElement.style.cursor = hoveredPart ? 'grab' : 'default';
+    }
+
+    function handlePointerUp() {
+        setLimbHoverHighlight(grabbedPart, false);
+        isDragging = false;
+        isCameraDragging = false;
+        grabbedPart = null;
+        tetherLine.visible = false;
+        grabMarker.visible = false;
+        renderer.domElement.style.cursor = hoveredPart ? 'grab' : 'default';
+    }
+
+    renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+    renderer.domElement.addEventListener('mousedown', (e) => handlePointerDown(e.clientX, e.clientY, e.button));
+    window.addEventListener('mousemove', (e) => handlePointerMove(e.clientX, e.clientY));
+    window.addEventListener('mouseup', handlePointerUp);
+
+    renderer.domElement.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+            handlePointerDown(e.touches[0].clientX, e.touches[0].clientY, 0);
+        }
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1) {
+            handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
+        }
+    }, { passive: true });
+    window.addEventListener('touchend', handlePointerUp);
+
+    btnMode.addEventListener('click', () => {
+        easyMode = !easyMode;
+        btnMode.textContent = easyMode ? 'MODE: EASY' : 'MODE: CHAOS';
+        btnMode.classList.toggle('text-emerald-300', easyMode);
+        btnMode.classList.toggle('text-amber-300', !easyMode);
+    });
+
+    btnMute.addEventListener('click', () => {
+        sfx.init();
+        btnMute.textContent = sfx.toggleMute() ? '🔇' : '🔊';
+    });
+
+    btnRestart.addEventListener('click', () => {
+        sfx.init();
+        resetGame(currentStage);
+        hideOverlay();
+        gameState = 'playing';
+    });
+
+    overlayBtn.addEventListener('click', () => {
+        sfx.init();
+        const nextStage = (gameState === 'win' && currentStage === 1)
+            ? 2
+            : (gameState === 'win' && currentStage === 2)
+                ? 1
+                : currentStage;
+        resetGame(nextStage);
+        hideOverlay();
+        gameState = 'playing';
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let lastTime = 0;
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+        lastTime = now;
+
+        if (gameState === 'playing') {
+            updateSanta(dt);
+            updateEnemies(dt);
+        }
+        updateEnvironment(dt, now * 0.001);
+        updateCamera(dt);
+        renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+        resetGame();
+        requestAnimationFrame(animate);
+    };
+    </script>
+</body>
+</html>
